@@ -37,6 +37,7 @@ class IdleManager: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     // Dependencies
     weak var audioManager: AudioManager?
     weak var bluetoothManager: BluetoothManager?
+    weak var policyStore: IdleDisconnectPolicyStore?
     
     override init() {
         super.init()
@@ -57,6 +58,10 @@ class IdleManager: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             self?.checkIdleStatus()
         }
+        checkIdleStatus()
+    }
+
+    func reconcilePolicyChanges() {
         checkIdleStatus()
     }
 
@@ -161,6 +166,18 @@ class IdleManager: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         
         for btDevice in connectedBTDevices {
             currentBTIds.insert(btDevice.id)
+            policyStore?.updateLastKnownName(btDevice.name, for: btDevice.id)
+
+            let shouldAutoDisconnect = policyStore?.shouldAutoDisconnect(
+                address: btDevice.id,
+                multipointStatus: btDevice.multipointStatus
+            ) ?? true
+
+            guard shouldAutoDisconnect else {
+                print("[IdleManager] \(btDevice.name) — excluded from idle auto-disconnect (multipoint=\(btDevice.multipointStatus.rawValue))")
+                clearIdleTracking(for: btDevice.id)
+                continue
+            }
             
             // Match via exact name in either output or input
             let isPlayingOut = am.outputDevices.contains { $0.name == btDevice.name && $0.isPlaying }
@@ -169,8 +186,7 @@ class IdleManager: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
             print("[IdleManager] \(btDevice.name) — isPlaying=\(isPlaying) idleSince=\(idleStartTimes[btDevice.id].map { String(format: "%.0fs ago", Date().timeIntervalSince($0)) } ?? "nil")")
             
             if isPlaying {
-                idleStartTimes.removeValue(forKey: btDevice.id)
-                notifiedDevices.remove(btDevice.id)
+                clearIdleTracking(for: btDevice.id)
             } else {
                 if idleStartTimes[btDevice.id] == nil {
                     idleStartTimes[btDevice.id] = Date()
@@ -189,8 +205,7 @@ class IdleManager: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
                     if idleDuration >= timeoutSeconds {
                         print("Device \(btDevice.name) has been idle. Disconnecting...")
                         btm.disconnect(device: btDevice.device)
-                        idleStartTimes.removeValue(forKey: btDevice.id)
-                        notifiedDevices.remove(btDevice.id)
+                        clearIdleTracking(for: btDevice.id)
                     }
                 }
             }
@@ -199,9 +214,15 @@ class IdleManager: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         // Cleanup tracking for devices that disconnected naturally
         for trackedId in idleStartTimes.keys {
             if !currentBTIds.contains(trackedId) {
-                idleStartTimes.removeValue(forKey: trackedId)
-                notifiedDevices.remove(trackedId)
+                clearIdleTracking(for: trackedId)
             }
+        }
+    }
+
+    private func clearIdleTracking(for deviceId: String) {
+        idleStartTimes.removeValue(forKey: deviceId)
+        if notifiedDevices.remove(deviceId) != nil {
+            removeNotification(identifier: deviceId)
         }
     }
     

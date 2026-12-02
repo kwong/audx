@@ -15,6 +15,8 @@
 		A00100060000000000000000 /* IdleManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00101060000000000000000 /* IdleManager.swift */; };
 		A00100070000000000000000 /* audxApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00101070000000000000000 /* audxApp.swift */; };
 		A00100080000000000000000 /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A00101080000000000000000 /* AppIcon.icns */; };
+		A00100090000000000000000 /* MultipointDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00101110000000000000000 /* MultipointDetector.swift */; };
+		A001000A0000000000000000 /* IdleDisconnectPolicyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00101120000000000000000 /* IdleDisconnectPolicyStore.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,6 +30,8 @@
 		A00101080000000000000000 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = SOURCE_ROOT; };
 		A00101090000000000000000 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A00101100000000000000000 /* audx.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = audx.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00101110000000000000000 /* MultipointDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultipointDetector.swift; sourceTree = "<group>"; };
+		A00101120000000000000000 /* IdleDisconnectPolicyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdleDisconnectPolicyStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -59,6 +63,8 @@
 				A00101040000000000000000 /* FloatingWindowController.swift */,
 				A00101050000000000000000 /* HotKeyManager.swift */,
 				A00101060000000000000000 /* IdleManager.swift */,
+				A00101120000000000000000 /* IdleDisconnectPolicyStore.swift */,
+				A00101110000000000000000 /* MultipointDetector.swift */,
 				A00101070000000000000000 /* audxApp.swift */,
 			);
 			path = Sources/audx;
@@ -156,6 +162,8 @@
 				A00100040000000000000000 /* FloatingWindowController.swift in Sources */,
 				A00100050000000000000000 /* HotKeyManager.swift in Sources */,
 				A00100060000000000000000 /* IdleManager.swift in Sources */,
+				A001000A0000000000000000 /* IdleDisconnectPolicyStore.swift in Sources */,
+				A00100090000000000000000 /* MultipointDetector.swift in Sources */,
 				A00100070000000000000000 /* audxApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

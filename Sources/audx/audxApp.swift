@@ -148,6 +148,7 @@ class NoFocusRingHostingController<Content: View>: NSHostingController<Content> 
 class AppState: NSObject, ObservableObject {
     let audioManager = AudioManager()
     let bluetoothManager = BluetoothManager()
+    let policyStore = IdleDisconnectPolicyStore()
     let idleManager = IdleManager()
     
     var statusItem: NSStatusItem!
@@ -158,6 +159,10 @@ class AppState: NSObject, ObservableObject {
         
         idleManager.audioManager = audioManager
         idleManager.bluetoothManager = bluetoothManager
+        idleManager.policyStore = policyStore
+        policyStore.onPolicyChanged = { [weak self] in
+            self?.idleManager.reconcilePolicyChanges()
+        }
         idleManager.start()
         
         // Create the status bar item
@@ -278,11 +283,18 @@ class AppState: NSObject, ObservableObject {
             return
         }
         
-        let controller = NSHostingController(rootView: SettingsView(appState: self, idleManager: idleManager))
+        let controller = NSHostingController(
+            rootView: SettingsView(
+                appState: self,
+                idleManager: idleManager,
+                bluetoothManager: bluetoothManager,
+                policyStore: policyStore
+            )
+        )
         let window = NSWindow(contentViewController: controller)
         window.title = "audx Settings"
         window.styleMask = [.titled, .closable]
-        window.setContentSize(NSSize(width: 420, height: 420))
+        window.setContentSize(NSSize(width: 440, height: 540))
         window.center()
         window.isReleasedWhenClosed = false
         self.settingsWindow = window
@@ -291,9 +303,19 @@ class AppState: NSObject, ObservableObject {
     }
 }
 
+struct BluetoothPolicyRowItem: Identifiable {
+    let id: String
+    let name: String
+    let isConnected: Bool
+    let isPaired: Bool
+    let multipointStatus: MultipointStatus?
+}
+
 struct SettingsView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var idleManager: IdleManager
+    @ObservedObject var bluetoothManager: BluetoothManager
+    @ObservedObject var policyStore: IdleDisconnectPolicyStore
     
     @AppStorage("idleTimeoutMinutes") private var idleTimeoutMinutes: Double = 15.0
     @AppStorage("showIdleWarnings") private var showIdleWarnings: Bool = true
@@ -334,6 +356,43 @@ struct SettingsView: View {
 
     private var showsTestNotificationButton: Bool {
         idleManager.notificationAuthorizationState == .authorized && showIdleWarnings
+    }
+
+    private var devicePolicyItems: [BluetoothPolicyRowItem] {
+        let paired = bluetoothManager.pairedAudioDevices
+        let pairedAddresses = Set(paired.map(\.id))
+
+        let pairedItems = paired.map { device in
+            BluetoothPolicyRowItem(
+                id: device.id,
+                name: device.name,
+                isConnected: device.isConnected,
+                isPaired: true,
+                multipointStatus: device.multipointStatus
+            )
+        }
+
+        let unpairedOverrides = policyStore.savedPolicies.values
+            .filter { !pairedAddresses.contains($0.address) }
+            .sorted { $0.lastKnownName.localizedCaseInsensitiveCompare($1.lastKnownName) == .orderedAscending }
+            .map { entry in
+                BluetoothPolicyRowItem(
+                    id: entry.address,
+                    name: entry.lastKnownName,
+                    isConnected: false,
+                    isPaired: false,
+                    multipointStatus: nil
+                )
+            }
+
+        return pairedItems + unpairedOverrides
+    }
+
+    private func policyBinding(for item: BluetoothPolicyRowItem) -> Binding<IdleDisconnectPolicy> {
+        Binding(
+            get: { policyStore.policy(for: item.id) },
+            set: { policyStore.setPolicy($0, for: item.id, deviceName: item.name) }
+        )
     }
     
     var body: some View {
@@ -439,6 +498,82 @@ struct SettingsView: View {
                                 .buttonStyle(DarkPillButtonStyle())
                             }
                         }
+
+                        Divider()
+                            .padding(.horizontal, -16)
+
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Keep multipoint devices connected")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(.primary.opacity(0.85))
+                                Text("Skip idle disconnect for detected multipoint devices")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Toggle("", isOn: $policyStore.keepMultipointConnected)
+                                .toggleStyle(.switch)
+                                .labelsHidden()
+                        }
+                    }
+
+                    // — Card 2: Bluetooth Devices —
+                    SettingsCard {
+                        SettingsCardHeader(
+                            icon: "headphones",
+                            iconColor: Color(red: 0.25, green: 0.72, blue: 0.52),
+                            title: "Bluetooth Devices"
+                        )
+
+                        Divider()
+                            .padding(.horizontal, -16)
+
+                        if devicePolicyItems.isEmpty {
+                            Text("No paired Bluetooth audio devices")
+                                .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+                        } else {
+                            VStack(alignment: .leading, spacing: 10) {
+                                ForEach(Array(devicePolicyItems.enumerated()), id: \.element.id) { index, item in
+                                    if index > 0 {
+                                        Divider()
+                                    }
+
+                                    HStack(spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            HStack(spacing: 6) {
+                                                Text(item.name)
+                                                    .font(.system(size: 12, weight: .medium))
+                                                    .foregroundColor(.primary.opacity(0.85))
+                                                    .lineLimit(1)
+
+                                                if item.isConnected {
+                                                    Circle()
+                                                        .fill(Color.green)
+                                                        .frame(width: 6, height: 6)
+                                                }
+                                            }
+
+                                            Text(item.multipointStatus?.displayName ?? "Unpaired")
+                                                .font(.system(size: 11))
+                                                .foregroundColor(.secondary)
+                                        }
+
+                                        Spacer()
+
+                                        Picker("", selection: policyBinding(for: item)) {
+                                            ForEach(IdleDisconnectPolicy.allCases) { policy in
+                                                Text(policy.displayName).tag(policy)
+                                            }
+                                        }
+                                        .labelsHidden()
+                                        .pickerStyle(.menu)
+                                        .frame(width: 136)
+                                    }
+                                }
+                            }
+                        }
                     }
                     
                     // — Card 2: Global Shortcut —
@@ -483,15 +618,18 @@ struct SettingsView: View {
                 }
             }
         }
-        .frame(width: 420, height: 420)
+        .frame(width: 440, height: 540)
         .onAppear {
             idleManager.refreshNotificationAuthorizationStatus()
+            bluetoothManager.refreshDevices()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             idleManager.refreshNotificationAuthorizationStatus()
+            bluetoothManager.refreshDevices()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             idleManager.refreshNotificationAuthorizationStatus()
+            bluetoothManager.refreshDevices()
         }
     }
 }
